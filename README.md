@@ -15,6 +15,7 @@ $log = new PlainLog(
     [
         new StreamHandler(threshold: 'warning'),
         new FileHandler('/var/log/app/app.log', threshold: 'info'),
+        new FileHandler('/var/log/mylogs/app.log', createParents: true, throwOnCreateFailure: true);
         new FileHandler('/var/log/app/debug.log', threshold: 'debug', format: 'json'),
     ],
     ['request_id' => $requestId, 'host' => gethostname()]  // logger-wide context
@@ -42,13 +43,31 @@ $log->critical(['payment' => 'failed', 'id' => 42]);   // all three
 
 `FileHandler` requires an absolute path (`/var/log/app.log`, `C:\logs\app.log`, or a UNC path). Relative paths are rejected at construction. Why: PHP resolves relative paths against the process's current working directory, which differs between CLI and web and can change during shutdown. An absolute path is the only predictable choice.
 
-## Missing directories are reported, not created
 
-`FileHandler` does not create missing parent directories. e.g. if you supply `new FileHandler('/var/log/app/app.log', threshold: 'info'),` and `/var/log/app` does not yet exist, it will not create it for you.
+## Missing directories: reported by default, createable on request
 
-If the directory a log file lives in does not exist (or is not writable), the write fails and is reported on both channels, with the path and the OS reason preserved. The logger does not silently `mkdir` on your behalf.
+By default, `FileHandler` does not create missing parent directories. If the directory a log file lives in does not exist (or is not writable), the write fails and is reported on both channels, with the path and the OS reason preserved. The logger does not silently `mkdir` on your behalf.
 
-Why: a missing directory is almost always a deployment or permissions problem — the directory was not provisioned, or the service user cannot write where it should. Creating it silently lets that misconfiguration ride until a worse failure, and invites the logger to create directories in locations nobody intended. Surfacing it at the first write, loudly, is the same fail-fast principle as the absolute-path requirement: the operator fixes the environment, not the logger.
+Why the default: a missing directory is almost always a deployment or permissions problem — the directory was not provisioned, or the service user cannot write where it should. Creating it silently lets that misconfiguration ride until a worse failure. Surfacing it at the first write, loudly, is the same fail-fast principle as the absolute-path requirement: the operator fixes the environment, not the logger.
+
+### Opting into creation
+
+If you want the logger to set the path up for you, pass `createParents: true`:
+
+```php
+new FileHandler('/var/log/mylogs/app.log', createParents: true);
+```
+
+At construction, `FileHandler` then creates the parent directory chain (if missing) and touches the file (if missing), so the configured path is ready before the first log call. It is a no-op when the path already exists; an existing file is left untouched.
+
+What happens when creation fails is governed by `throwOnCreateFailure`:
+
+- `throwOnCreateFailure: true` (default) — throws `RuntimeException` naming the failed operation and the OS reason. Configuration errors still throw `InvalidArgumentException`; a filesystem failure is a distinct condition and a distinct type.
+- `throwOnCreateFailure: false` — reports on both channels (the same two-channel reporter used for failed writes) with the path and reason, and construction continues.
+
+Two corner cases are accepted: if you construct with `createParents: true` and never log anything, you get an empty file; and if construction succeeds but the first write fails for an unrelated reason, you get an empty file. Both are legible outcomes — a named empty file rather than a stray directory — and both are the caller's call.
+
+The option is per-handler. It is not settable on `PlainLog` because handlers are constructed before the logger exists; if you want project-wide defaults, wrap `FileHandler` construction in a local helper.
 
 ## Directory structure
 
