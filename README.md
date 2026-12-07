@@ -7,9 +7,9 @@ One call site, many destinations: you call `$log->info(...)` once, and each hand
 ## Quick start
 
 ```php
-require_once __DIR__ . '/logging/PlainLog.php';
-require_once __DIR__ . '/logging/FileHandler.php';
-require_once __DIR__ . '/logging/StreamHandler.php';
+require_once __DIR__ . '/src/PlainLog.php';
+require_once __DIR__ . '/src/FileHandler.php';
+require_once __DIR__ . '/src/StreamHandler.php';
 
 $log = new PlainLog(
     [
