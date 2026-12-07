@@ -52,6 +52,35 @@ function assertThrows(callable $fn, string $messageFragment, string $name): void
     throw new RuntimeException("{$name}: expected InvalidArgumentException, none thrown");
 }
 
+/**
+ * Create a fresh temp directory and return its path. Caller is responsible
+ * for cleanup via removeTree().
+ */
+function makeTempDir(): string
+{
+    $dir = sys_get_temp_dir() . '/plainlog_test_' . bin2hex(random_bytes(6));
+    if (!mkdir($dir, 0777, true) && !is_dir($dir)) {
+        throw new RuntimeException("could not create temp dir '{$dir}'");
+    }
+    return $dir;
+}
+
+/** Recursively remove a directory and its contents. */
+function removeTree(string $dir): void
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+    foreach (scandir($dir) as $entry) {
+        if ($entry === '.' || $entry === '..') {
+            continue;
+        }
+        $path = $dir . '/' . $entry;
+        is_dir($path) ? removeTree($path) : @unlink($path);
+    }
+    @rmdir($dir);
+}
+
 echo "PlainLog validation tests\n";
 echo "========================\n";
 
@@ -157,6 +186,111 @@ check('non-handler in handler list throws', function (): void {
         'must implement LogHandler',
         'non-handler element'
     );
+});
+
+// --- FileHandler createParents / throwOnCreateFailure ---------------------
+
+check('createParents false does not create a missing directory', function (): void {
+    $root = makeTempDir();
+    try {
+        $path = $root . '/missing/app.log';
+        new FileHandler($path, createParents: false);
+        assertTrue(!is_dir(dirname($path)), 'parent directory must not be created');
+        assertTrue(!file_exists($path), 'file must not be created');
+    } finally {
+        removeTree($root);
+    }
+});
+
+check('createParents true creates the parent chain and the file', function (): void {
+    $root = makeTempDir();
+    try {
+        $path = $root . '/a/b/c/app.log';
+        new FileHandler($path, createParents: true, throwOnCreateFailure: true);
+        assertTrue(is_dir(dirname($path)), 'parent chain must be created');
+        assertTrue(file_exists($path), 'file must be created');
+        assertTrue(filesize($path) === 0, 'created file must be empty');
+    } finally {
+        removeTree($root);
+    }
+});
+
+check('createParents true is a no-op when the path already exists', function (): void {
+    $root = makeTempDir();
+    try {
+        $path = $root . '/app.log';
+        file_put_contents($path, "existing\n");
+        new FileHandler($path, createParents: true, throwOnCreateFailure: true);
+        assertTrue(file_get_contents($path) === "existing\n", 'existing file must not be touched');
+    } finally {
+        removeTree($root);
+    }
+});
+
+check('createParents true throws RuntimeException on create failure (throwOnCreateFailure true)', function (): void {
+    // A path under an existing regular file cannot be a directory: mkdir fails.
+    $root = makeTempDir();
+    try {
+        $blocker = $root . '/blocker';
+        file_put_contents($blocker, 'x');
+        $path = $blocker . '/app.log';
+
+        $threw = false;
+        try {
+            new FileHandler($path, createParents: true, throwOnCreateFailure: true);
+        } catch (RuntimeException $e) {
+            $threw = true;
+            assertTrue(str_contains($e->getMessage(), 'failed to create directory'), 'exception names the failed operation');
+        }
+        assertTrue($threw, 'expected RuntimeException on create failure');
+    } finally {
+        removeTree($root);
+    }
+});
+
+check('createParents true reports instead of throwing (throwOnCreateFailure false)', function (): void {
+    $root = makeTempDir();
+    try {
+        $blocker = $root . '/blocker';
+        file_put_contents($blocker, 'x');
+        $path = $blocker . '/app.log';
+
+        $warnings = [];
+        set_error_handler(function (int $errno, string $errstr) use (&$warnings): bool {
+            if ($errno === E_USER_WARNING) {
+                $warnings[] = $errstr;
+            }
+            return true;
+        });
+        $prevLog = ini_set('error_log', $root . '/reports.log');
+        try {
+            new FileHandler($path, createParents: true, throwOnCreateFailure: false);
+        } finally {
+            restore_error_handler();
+            if ($prevLog !== false) {
+                ini_set('error_log', $prevLog);
+            }
+        }
+
+        assertTrue(count($warnings) === 1, 'expected exactly 1 E_USER_WARNING, got ' . count($warnings));
+        assertTrue(str_contains($warnings[0], 'failed to create directory'), 'warning names the failed operation');
+    } finally {
+        removeTree($root);
+    }
+});
+
+check('createParents false leaves a missing directory to the write path', function (): void {
+    // No createParents: construction succeeds silently; the missing parent is
+    // not an error until a write is attempted (tested in the report suite).
+    $root = makeTempDir();
+    try {
+        $path = $root . '/missing/app.log';
+        $handler = new FileHandler($path, createParents: false);
+        assertTrue($handler instanceof FileHandler, 'construction must succeed');
+        assertTrue(!is_dir(dirname($path)), 'parent must still be absent after construction');
+    } finally {
+        removeTree($root);
+    }
 });
 
 // --- Summary -------------------------------------------------------------
