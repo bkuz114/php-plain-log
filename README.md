@@ -42,6 +42,14 @@ $log->critical(['payment' => 'failed', 'id' => 42]);   // all three
 
 `FileHandler` requires an absolute path (`/var/log/app.log`, `C:\logs\app.log`, or a UNC path). Relative paths are rejected at construction. Why: PHP resolves relative paths against the process's current working directory, which differs between CLI and web and can change during shutdown. An absolute path is the only predictable choice.
 
+## Missing directories are reported, not created
+
+`FileHandler` does not create missing parent directories. e.g. if you supply `new FileHandler('/var/log/app/app.log', threshold: 'info'),` and `/var/log/app` does not yet exist, it will not create it for you.
+
+If the directory a log file lives in does not exist (or is not writable), the write fails and is reported on both channels, with the path and the OS reason preserved. The logger does not silently `mkdir` on your behalf.
+
+Why: a missing directory is almost always a deployment or permissions problem — the directory was not provisioned, or the service user cannot write where it should. Creating it silently lets that misconfiguration ride until a worse failure, and invites the logger to create directories in locations nobody intended. Surfacing it at the first write, loudly, is the same fail-fast principle as the absolute-path requirement: the operator fixes the environment, not the logger.
+
 ## Directory structure
 
 | File | Purpose |
