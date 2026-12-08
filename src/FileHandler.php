@@ -219,7 +219,7 @@ final class FileHandler extends AbstractHandler
      * Syntactic check only: catches the common relative-path mistake; performs
      * no filesystem access (the target may not exist yet).
      */
-    private static function isAbsolutePath(string $path): bool
+    public static function isAbsolutePath(string $path): bool
     {
         // Unix, Windows drive, or Windows UNC.
         return (bool) preg_match('/^(?:\/|[A-Za-z]:[\\\\\/]|\\\\\\\\).*/', $path);
