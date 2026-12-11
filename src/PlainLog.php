@@ -49,6 +49,9 @@ final class PlainLog
     /** @var array<string, mixed> */
     private array $context;
 
+    /** @var bool to determine if logging should be suppressed */
+    private bool $incognito;
+
     /**
      * Validate handlers and logger context, then store them.
      *
@@ -56,11 +59,12 @@ final class PlainLog
      * during logging.
      *
      * @param LogHandler[]            $handlers Handlers, in dispatch order.
+     * @param bool                    $incognito if true, suppresses all log messages.
      * @param array<array-key, mixed> $context  Logger-wide context merged into every record.
      *
      * @throws InvalidArgumentException If a handler is not a LogHandler, or context is invalid.
      */
-    public function __construct(array $handlers, array $context = [])
+    public function __construct(array $handlers, array $context = [], bool $incognito = false)
     {
         foreach ($handlers as $handler) {
             if (!$handler instanceof LogHandler) {
@@ -70,6 +74,7 @@ final class PlainLog
             }
         }
         $this->handlers = $handlers;
+        $this->incognito = $incognito;
         $this->context  = Formatter::validateContext($context);
     }
 
@@ -105,6 +110,7 @@ final class PlainLog
 
     /**
      * Build one record and dispatch it to every handler.
+     * Immediately returns if incognito is set.
      *
      * Never throws. Each handler gates itself; PlainLog does no level filtering.
      *
@@ -113,6 +119,11 @@ final class PlainLog
      */
     private function emit(string $level, $message): void
     {
+        // print nothing if logger is in incognito mode.
+        if ($this->incognito) {
+            return;
+        }
+
         $record = [
             'timestamp' => date('Y-m-d H:i:s'),
             'level'     => $level,
